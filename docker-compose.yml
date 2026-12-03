@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: queueless-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-queueless}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-queueless_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-queueless_ai}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-queueless} -d ${POSTGRES_DB:-queueless_ai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: queueless-n8n
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "5678:5678"
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      GENERIC_TIMEZONE: Asia/Kolkata
+      TZ: Asia/Kolkata
+      N8N_SECURE_COOKIE: "false"
+      QUEUELESS_BACKEND_URL: http://host.docker.internal:4000
+      INTERNAL_AUTOMATION_SECRET: ${INTERNAL_AUTOMATION_SECRET:-dev_internal_automation_secret_replace_in_prod_9b4e2a7c}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./automation/n8n:/workflows:ro
+
+volumes:
+  postgres_data:
+  n8n_data:

@@ -1,0 +1,69 @@
+{
+  "name": "QueueLess AI - 3. Delay Detection",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "queueless-delay-event",
+        "responseMode": "onReceived"
+      },
+      "id": "webhook-delay",
+      "name": "Queue Delay Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 180]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "sched-delay-2m",
+      "name": "Every 2 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.QUEUELESS_BACKEND_URL || 'http://host.docker.internal:4000') + '/api/internal/process-rescheduling' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-secret",
+              "value": "={{ $env.INTERNAL_AUTOMATION_SECRET }}"
+            }
+          ]
+        }
+      },
+      "id": "http-detect-delays",
+      "name": "Evaluate Delayed Queues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 260],
+      "retryOnFail": true,
+      "maxTries": 3
+    }
+  ],
+  "connections": {
+    "Queue Delay Webhook": {
+      "main": [[{ "node": "Evaluate Delayed Queues", "type": "main", "index": 0 }]]
+    },
+    "Every 2 Minutes": {
+      "main": [[{ "node": "Evaluate Delayed Queues", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Kolkata"
+  },
+  "tags": ["queueless-ai", "delay-detection"]
+}

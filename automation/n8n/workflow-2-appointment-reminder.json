@@ -1,0 +1,98 @@
+{
+  "name": "QueueLess AI - 2. Appointment Reminder",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "sched-reminder-5m",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.QUEUELESS_BACKEND_URL || 'http://host.docker.internal:4000') + '/api/internal/monitor-queues' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-secret",
+              "value": "={{ $env.INTERNAL_AUTOMATION_SECRET }}"
+            }
+          ]
+        }
+      },
+      "id": "http-check-upcoming",
+      "name": "Check Upcoming Appointments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 260],
+      "retryOnFail": true,
+      "maxTries": 3
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.data.remindersSent }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "if-reminders-queued",
+      "name": "If Reminders Created",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.QUEUELESS_BACKEND_URL || 'http://host.docker.internal:4000') + '/api/internal/process-notifications' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-secret",
+              "value": "={{ $env.INTERNAL_AUTOMATION_SECRET }}"
+            }
+          ]
+        }
+      },
+      "id": "http-dispatch-reminders",
+      "name": "Dispatch Deduplicated Reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 200]
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [[{ "node": "Check Upcoming Appointments", "type": "main", "index": 0 }]]
+    },
+    "Check Upcoming Appointments": {
+      "main": [[{ "node": "If Reminders Created", "type": "main", "index": 0 }]]
+    },
+    "If Reminders Created": {
+      "main": [[{ "node": "Dispatch Deduplicated Reminders", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Kolkata"
+  },
+  "tags": ["queueless-ai", "reminders"]
+}

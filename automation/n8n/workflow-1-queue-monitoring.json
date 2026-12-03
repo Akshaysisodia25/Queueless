@@ -1,0 +1,102 @@
+{
+  "name": "QueueLess AI - 1. Queue Monitoring",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "sched-monitor-1",
+      "name": "Every 1 Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.QUEUELESS_BACKEND_URL || 'http://host.docker.internal:4000') + '/api/internal/monitor-queues' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-secret",
+              "value": "={{ $env.INTERNAL_AUTOMATION_SECRET }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-monitor-queues",
+      "name": "Monitor Active Queues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 260],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.data.queuesRefreshed }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "if-queues-refreshed",
+      "name": "If Queues Refreshed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [700, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.QUEUELESS_BACKEND_URL || 'http://host.docker.internal:4000') + '/api/internal/process-notifications' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-secret",
+              "value": "={{ $env.INTERNAL_AUTOMATION_SECRET }}"
+            }
+          ]
+        }
+      },
+      "id": "http-flush-notifs",
+      "name": "Flush Queued Notifications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 200]
+    }
+  ],
+  "connections": {
+    "Every 1 Minute": {
+      "main": [[{ "node": "Monitor Active Queues", "type": "main", "index": 0 }]]
+    },
+    "Monitor Active Queues": {
+      "main": [[{ "node": "If Queues Refreshed", "type": "main", "index": 0 }]]
+    },
+    "If Queues Refreshed": {
+      "main": [[{ "node": "Flush Queued Notifications", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Kolkata"
+  },
+  "tags": ["queueless-ai", "monitoring"]
+}

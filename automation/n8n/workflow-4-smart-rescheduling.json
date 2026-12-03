@@ -1,0 +1,72 @@
+{
+  "name": "QueueLess AI - 4. Smart Rescheduling",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "queueless-smart-reschedule",
+        "responseMode": "lastNode"
+      },
+      "id": "webhook-smart-resched",
+      "name": "Trigger Smart Rescheduling",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.QUEUELESS_BACKEND_URL || 'http://host.docker.internal:4000') + '/api/internal/process-rescheduling' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-secret",
+              "value": "={{ $env.INTERNAL_AUTOMATION_SECRET }}"
+            }
+          ]
+        }
+      },
+      "id": "http-exec-rescheduling",
+      "name": "Run Policy-Safe Rescheduling",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 260],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.QUEUELESS_BACKEND_URL || 'http://host.docker.internal:4000') + '/api/internal/process-notifications' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-secret",
+              "value": "={{ $env.INTERNAL_AUTOMATION_SECRET }}"
+            }
+          ]
+        }
+      },
+      "id": "http-send-resched-outcome",
+      "name": "Send Reschedule Notifications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 260]
+    }
+  ],
+  "connections": {
+    "Trigger Smart Rescheduling": {
+      "main": [[{ "node": "Run Policy-Safe Rescheduling", "type": "main", "index": 0 }]]
+    },
+    "Run Policy-Safe Rescheduling": {
+      "main": [[{ "node": "Send Reschedule Notifications", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "timezone": "Asia/Kolkata"
+  },
+  "tags": ["queueless-ai", "rescheduling"]
+}

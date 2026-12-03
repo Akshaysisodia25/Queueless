@@ -1,0 +1,527 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  USER
+  PROVIDER_ADMIN
+  SYSTEM_ADMIN
+}
+
+enum ProviderCategory {
+  HOSPITAL_CLINIC
+  DIAGNOSTIC_LAB
+  BANK
+  GOVERNMENT_OFFICE
+  SALON
+  VEHICLE_SERVICE
+}
+
+enum IntegrationType {
+  DEMO_INTERNAL
+  GOOGLE_PLACES_ONLY
+  PARTNER_API
+}
+
+enum SlotStatus {
+  AVAILABLE
+  FULL
+  CANCELLED
+  COMPLETED
+}
+
+enum AppointmentStatus {
+  CONFIRMED
+  CHECKED_IN
+  IN_SERVICE
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+}
+
+enum QueueStatus {
+  OPEN
+  PAUSED
+  CLOSED
+  DELAYED
+}
+
+enum QueueEntryStatus {
+  WAITING
+  CALLED
+  SERVING
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+  TOOL
+}
+
+enum AgentRunStatus {
+  RUNNING
+  AWAITING_APPROVAL
+  AWAITING_CLARIFICATION
+  COMPLETED
+  FAILED
+  ITERATION_LIMIT_REACHED
+}
+
+enum ToolCallStatus {
+  SUCCESS
+  FAILED
+  TIMEOUT
+  REJECTED
+}
+
+enum ApprovalActionType {
+  BOOK_APPOINTMENT
+  RESCHEDULE_APPOINTMENT
+  CANCEL_APPOINTMENT
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+  CONSUMED
+}
+
+enum NotificationChannel {
+  IN_APP
+  TELEGRAM
+  EMAIL
+}
+
+enum NotificationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum QueueEventType {
+  COUNTER_CHANGED
+  DELAY_SIMULATED
+  CUSTOMER_JOINED
+  CUSTOMER_SERVED
+  SERVICE_COMPLETED
+  WAIT_TIME_INCREASED
+  ESTIMATE_UPDATED
+}
+
+enum RescheduleStatus {
+  COMPLETED
+  FAILED
+  REQUIRES_APPROVAL
+  COMPENSATED
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(USER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  preference         UserPreference?
+  refreshTokens      RefreshToken[]
+  managedProviders   Provider[]          @relation("ProviderAdmin")
+  appointments       Appointment[]
+  conversations      Conversation[]
+  agentRuns          AgentRun[]
+  approvalRequests   ApprovalRequest[]
+  notifications      Notification[]
+  rescheduleHistory  RescheduleHistory[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model UserPreference {
+  id                      String   @id @default(uuid())
+  userId                  String   @unique
+  preferredLocation       String   @default("Bengaluru")
+  latitude                Float?   @default(12.9716)
+  longitude               Float?   @default(77.5946)
+  timezone                String   @default("Asia/Kolkata")
+  maximumDistance          Float    @default(15)
+  maximumWaitingTime      Int      @default(45)
+  notificationPreferences Json     @default("{\"inApp\":true,\"email\":false,\"telegram\":false,\"reminderMinutesBefore\":30,\"delayThresholdMinutes\":15,\"turnAlertAheadCount\":2}")
+  telegramChatId          String?
+  autoRescheduleEnabled   Boolean  @default(false)
+  reschedulingConstraints Json     @default("{\"maxDistanceKm\":10,\"sameProviderOnly\":false,\"minWaitImprovementMinutes\":15,\"preferredTimeWindow\":\"same_day\"}")
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Provider {
+  id                 String           @id @default(uuid())
+  name               String
+  category           ProviderCategory
+  description        String
+  address            String
+  city               String           @default("Bengaluru")
+  latitude           Float
+  longitude          Float
+  rating             Float?
+  operatingHours     Json
+  integrationType    IntegrationType  @default(DEMO_INTERNAL)
+  externalProviderId String?          @unique
+  isDemo             Boolean          @default(true)
+  isActive           Boolean          @default(true)
+  adminUserId        String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  adminUser        User?                 @relation("ProviderAdmin", fields: [adminUserId], references: [id], onDelete: SetNull)
+  services         Service[]
+  slots            AppointmentSlot[]
+  appointments     Appointment[]
+  queues           Queue[]
+  approvalRequests ApprovalRequest[]
+  integrations     ProviderIntegration[]
+
+  @@index([category, isActive])
+  @@index([city])
+  @@index([adminUserId])
+}
+
+model ProviderIntegration {
+  id              String          @id @default(uuid())
+  providerId      String
+  integrationType IntegrationType
+  endpointUrl     String?
+  capabilities    Json            @default("{\"supportsAvailability\":true,\"supportsBooking\":true,\"supportsQueue\":true,\"supportsReschedule\":true}")
+  authMetadata    Json?
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@index([providerId])
+}
+
+model Service {
+  id                     String           @id @default(uuid())
+  providerId             String
+  name                   String
+  category               ProviderCategory
+  description            String?
+  averageDurationMinutes Int              @default(15)
+  isActive               Boolean          @default(true)
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  provider     Provider          @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  slots        AppointmentSlot[]
+  appointments Appointment[]
+  queues       Queue[]
+
+  @@index([providerId])
+  @@index([category])
+}
+
+model AppointmentSlot {
+  id          String     @id @default(uuid())
+  providerId  String
+  serviceId   String
+  startTime   DateTime
+  endTime     DateTime
+  capacity    Int        @default(1)
+  bookedCount Int        @default(0)
+  status      SlotStatus @default(AVAILABLE)
+  version     Int        @default(0)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  provider         Provider          @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  service          Service           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  appointments     Appointment[]
+  approvalRequests ApprovalRequest[]
+
+  @@index([providerId, startTime, status])
+  @@index([serviceId, startTime, status])
+}
+
+model Appointment {
+  id                String            @id @default(uuid())
+  userId            String
+  providerId        String
+  serviceId         String
+  slotId            String
+  bookingReference  String            @unique
+  externalBookingId String?
+  status            AppointmentStatus @default(CONFIRMED)
+  idempotencyKey    String            @unique
+  notes             String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider             Provider            @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  service              Service             @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  slot                 AppointmentSlot     @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  queueEntry           QueueEntry?
+  notifications        Notification[]
+  approvalRequests     ApprovalRequest[]
+  rescheduledFrom      RescheduleHistory[] @relation("PreviousAppointment")
+  rescheduledTo        RescheduleHistory[] @relation("ReplacementAppointment")
+
+  @@index([userId, status])
+  @@index([providerId, status])
+  @@index([slotId, status])
+}
+
+model Queue {
+  id                    String      @id @default(uuid())
+  providerId            String
+  serviceId             String
+  activeCounters        Int         @default(2)
+  averageServiceMinutes Float       @default(15)
+  status                QueueStatus @default(OPEN)
+  delayMinutes          Int         @default(0)
+  lastUpdatedAt         DateTime    @default(now())
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  provider Provider     @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  service  Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  entries  QueueEntry[]
+  events   QueueEvent[]
+
+  @@unique([providerId, serviceId])
+  @@index([status])
+}
+
+model QueueEntry {
+  id                   String           @id @default(uuid())
+  queueId              String
+  appointmentId        String           @unique
+  tokenNumber          String
+  status               QueueEntryStatus @default(WAITING)
+  position             Int
+  estimatedWaitMinutes Int?
+  joinedAt             DateTime         @default(now())
+  serviceStartedAt     DateTime?
+  completedAt          DateTime?
+
+  queue       Queue       @relation(fields: [queueId], references: [id], onDelete: Cascade)
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@unique([queueId, tokenNumber])
+  @@index([queueId, status, position])
+}
+
+model Conversation {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String   @default("New Assistant Session")
+  context   Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages         Message[]
+  agentRuns        AgentRun[]
+  approvalRequests ApprovalRequest[]
+
+  @@index([userId, updatedAt])
+}
+
+model Message {
+  id             String      @id @default(uuid())
+  conversationId String
+  role           MessageRole
+  content        String
+  metadata       Json?
+  createdAt      DateTime    @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model AgentRun {
+  id             String         @id @default(uuid())
+  conversationId String
+  userId         String
+  status         AgentRunStatus @default(RUNNING)
+  selectedAgent  String         @default("Orchestrator")
+  userIntent     String?
+  summary        String?
+  iterationCount Int            @default(0)
+  errorMessage   String?
+  durationMs     Int?
+  startedAt      DateTime       @default(now())
+  completedAt    DateTime?
+
+  conversation     Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  toolCalls        AgentToolCall[]
+  approvalRequests ApprovalRequest[]
+
+  @@index([conversationId, startedAt])
+  @@index([userId, startedAt])
+}
+
+model AgentToolCall {
+  id              String         @id @default(uuid())
+  agentRunId      String
+  agentName       String
+  toolName        String
+  sanitizedInput  Json
+  sanitizedOutput Json?
+  status          ToolCallStatus
+  errorMessage    String?
+  durationMs      Int
+  stepIndex       Int
+  createdAt       DateTime       @default(now())
+
+  agentRun AgentRun @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+
+  @@index([agentRunId, stepIndex])
+  @@index([toolName])
+}
+
+model ApprovalRequest {
+  id               String             @id @default(uuid())
+  userId           String
+  conversationId   String?
+  agentRunId       String?
+  providerId       String
+  slotId           String
+  appointmentId    String?
+  actionType       ApprovalActionType
+  actionParameters Json
+  summary          String
+  expiresAt        DateTime
+  status           ApprovalStatus     @default(PENDING)
+  decidedAt        DateTime?
+  createdAt        DateTime           @default(now())
+
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation      Conversation?       @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  agentRun          AgentRun?           @relation(fields: [agentRunId], references: [id], onDelete: SetNull)
+  provider          Provider            @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  slot              AppointmentSlot     @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  appointment       Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  rescheduleHistory RescheduleHistory[]
+
+  @@index([userId, status, expiresAt])
+  @@index([conversationId, status])
+}
+
+model Notification {
+  id               String                     @id @default(uuid())
+  userId           String
+  appointmentId    String?
+  channel          NotificationChannel
+  title            String
+  content          String
+  deliveryStatus   NotificationDeliveryStatus @default(PENDING)
+  readAt           DateTime?
+  deduplicationKey String                     @unique
+  retryCount       Int                        @default(0)
+  lastError        String?
+  sentAt           DateTime?
+  createdAt        DateTime                   @default(now())
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt, createdAt])
+  @@index([deliveryStatus])
+}
+
+model QueueEvent {
+  id                  String         @id @default(uuid())
+  queueId             String
+  eventType           QueueEventType
+  previousWaitMinutes Int?
+  updatedWaitMinutes  Int?
+  customersAhead      Int?
+  activeCounters      Int?
+  reason              String?
+  metadata            Json?
+  createdAt           DateTime       @default(now())
+
+  queue Queue @relation(fields: [queueId], references: [id], onDelete: Cascade)
+
+  @@index([queueId, createdAt])
+}
+
+model RescheduleHistory {
+  id                       String           @id @default(uuid())
+  userId                   String
+  previousAppointmentId    String
+  replacementAppointmentId String?
+  reason                   String
+  approvalRequestId        String?
+  automatic                Boolean          @default(false)
+  status                   RescheduleStatus
+  failureReason            String?
+  createdAt                DateTime         @default(now())
+
+  user                   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  previousAppointment    Appointment      @relation("PreviousAppointment", fields: [previousAppointmentId], references: [id], onDelete: Cascade)
+  replacementAppointment Appointment?     @relation("ReplacementAppointment", fields: [replacementAppointmentId], references: [id], onDelete: SetNull)
+  approvalRequest        ApprovalRequest? @relation(fields: [approvalRequestId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([previousAppointmentId])
+}
+
+model OutboxEvent {
+  id            String       @id @default(uuid())
+  eventType     String
+  aggregateType String
+  aggregateId   String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  retryCount    Int          @default(0)
+  nextAttemptAt DateTime     @default(now())
+  processedAt   DateTime?
+  lastError     String?
+  createdAt     DateTime     @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([aggregateType, aggregateId])
+}
